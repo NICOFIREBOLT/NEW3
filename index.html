@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Tabela Principal — Ordem exata + edição</title>
+<style>
+  :root{--bg:#0e1222;--panel:#141a2b;--ink:#eef3ff;--muted:#9fb0d0;--accent:#5cf2a8;--accent2:#22c55e;--warn:#f59e0b;--border:rgba(255,255,255,.12);--card:rgba(255,255,255,.06)}
+  *{box-sizing:border-box} html,body{height:100%} body{margin:0;background:linear-gradient(180deg,#0a0f1f,#0e1222);color:var(--ink);font:500 15px/1.4 system-ui,Segoe UI,Roboto,Arial}
+  .wrap{max-width:1200px;margin:24px auto;padding:0 16px}
+  h1{margin:0 0 12px;font:800 22px/1.2 system-ui}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);margin-bottom:14px}
+  .hd{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+  .hd h2{margin:0;font:700 16px/1.2 system-ui}
+  .bd{padding:14px}
+  textarea{width:100%;min-height:200px;background:#0b0f1e;color:var(--ink);border:1px solid var(--border);border-radius:12px;padding:12px;resize:vertical}
+  .btns{display:flex;flex-wrap:wrap;gap:10px}
+  button{appearance:none;border:1px solid var(--border);background:var(--card);color:var(--ink);padding:10px 14px;border-radius:12px;font-weight:700;cursor:pointer;transition:.15s}
+  button:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(0,0,0,.25)}
+  .primary{background:var(--accent);border-color:transparent;color:#062612}
+  .ok{background:var(--accent2);border-color:transparent;color:#062612}
+  .warn{background:var(--warn);border-color:transparent;color:#1a1206}
+  .small{font-size:13px;padding:8px 11px}
+  .note{color:var(--muted);font-size:13px}
+  .scroll-x{overflow:auto}
+  table{width:100%;border-collapse:separate;border-spacing:0;background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+  thead th{position:sticky;top:0;background:#10162a;padding:9px 8px;text-align:left;font-size:13px;color:var(--muted);border-bottom:1px solid var(--border);user-select:none}
+  tbody td{padding:9px 8px;border-bottom:1px solid var(--border);font-size:14px;vertical-align:top}
+  tbody tr:hover{background:rgba(92,242,168,.06)}
+  td[contenteditable="true"]{background:rgba(255,255,255,.03)}
+  .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Tabela Principal (ordem exata + edição)</h1>
+
+  <div class="card">
+    <div class="hd"><h2>Cole o texto bruto da guia (layout igual ao exemplo)</h2></div>
+    <div class="bd">
+      <textarea id="entrada" placeholder="Cole aqui…"></textarea>
+      <div class="bar">
+        <div class="btns">
+          <button class="primary" id="analisar">ANALISAR</button>
+          <button id="exemplo">Colar exemplo</button>
+          <button id="limpar">Limpar</button>
+        </div>
+        <div class="note">Dica: <b>Ctrl+Enter</b> para analisar</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><h2>Tabela Principal (editável)</h2></div>
+    <div class="bd">
+      <div class="bar">
+        <div class="btns">
+          <button class="ok small" id="copiar">Copiar</button>
+          <button class="ok small" id="csv">Baixar CSV</button>
+          <button class="ok small" id="txt">Baixar TXT</button>
+          <button class="small" id="rowAdd">+ Linha</button>
+          <button class="warn small" id="rowDel">– Remover linha(s)</button>
+        </div>
+        <div class="note">Duplo-clique na célula para editar. As colunas estão na ordem fixa solicitada.</div>
+      </div>
+      <div class="scroll-x">
+        <table id="tbl">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ====== Config: ordem fixa que você pediu ====== */
+const COLS = [
+  "Nº Guia Operadora",
+  "Situação da Guia",
+  "Remessa",
+  "Lote",
+  "Documento",
+  "Registro ANS",
+  "Nº Guia do Prestador",
+  "Data de Emissão da Guia",
+  "Guia SIASS",
+  "Nome",
+  "Sexo",
+  "Data de Nascimento",
+  "CPF",
+  "RG",
+  "Item",
+  "Código Serviço",
+  "CBO",
+  "Data Atendimento",
+  "Descrição",
+  "Qtd"
+];
+const LS_KEY="__tabela_principal_ordem_exata__";
+
+const $=s=>document.querySelector(s);
+function esc(s){return (s??"").toString().replace(/&/g,"&amp;").replace(/</g,"&lt;");}
+function saveLS(d){try{localStorage.setItem(LS_KEY,JSON.stringify(d));}catch(e){}}
+function loadLS(){try{return JSON.parse(localStorage.getItem(LS_KEY)||"null");}catch(e){return null;}}
+function download(name,content,mime="text/plain;charset=utf-8"){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content],{type:mime}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},0);}
+
+/* ====== Parser 100% alinhado ao layout do exemplo ======
+   Blocos:
+   - Linha de rótulos (Nº Guia Operadora ... Documento:)
+   - Linha de valores: <guia>  <situação>  Alterar  <remessa>  <lote>  <documento>
+   - Linha rótulos (1 - Registro ANS ... 4 - Guia SIASS)
+   - Linha valores: <ans>  <nº guia prestador>  <data emissão>
+   - Linha com SIASS (pode estar na linha seguinte sozinho)
+   - Linha com NOME (ex.: "ELIANA ...")
+   - Linha rótulos sexo/nasc/cpf/rg e, logo abaixo, a linha de valores ("FEMININO 20/.. CPF ... RG?")
+   - Seção Procedimentos: cabeçalho "Item Código ... Qtd", seguido de N itens
+*/
+function parseTexto(text){
+  const raw = text.replace(/\r/g,"");
+  const lines = raw.split("\n").map(s=>s.replace(/\t/g,"  "));
+  const findLine = (re,start=0)=>{ for(let i=start;i<lines.length;i++) if(re.test(lines[i])) return i; return -1; };
+  const valAfter = (idx)=>{ for(let i=idx+1;i<lines.length;i++){ const s=lines[i].trim(); if(s) return s; } return ""; };
+
+  // Cabeçalho (linha de valores depois dos rótulos)
+  const idxHead = findLine(/N[º°]\s*Guia\s*Operadora.*Documento/i);
+  let guia="", situacao="", remessa="", lote="", documento="";
+  if(idxHead>=0){
+    const v = valAfter(idxHead);
+    // dividir por 2+ espaços
+    const parts = v.split(/ {2,}/).map(s=>s.trim()).filter(Boolean);
+    // esperado: [guia, "Guia anexada à remessa  Alterar", remessa, lote, documento]
+    guia = parts[0]||"";
+    // tira "Alterar" se aparecer
+    situacao = (parts[1]||"").replace(/\bAlterar\b/i,"").trim();
+    remessa = parts[2]||"";
+    lote = parts[3]||"";
+    documento = parts[4]||"";
+  }
+
+  // Registro ANS / Guia Prest / Emissão / SIASS
+  const idxANS = findLine(/1\s*-\s*Registro\s*ANS.*4\s*-\s*Guia\s*SIASS/i);
+  let ans="", guiaPrest="", emissao="", siass="";
+  if(idxANS>=0){
+    const v = valAfter(idxANS);
+    const parts = v.split(/ {2,}/).map(s=>s.trim()).filter(Boolean);
+    ans = parts[0]||"";
+    guiaPrest = parts[1]||"";
+    emissao = parts[2]||"";
+    // SIASS pode vir abaixo sozinho
+    const maybeSiass = lines[idxANS+2]?.trim()||"";
+    if(/^[A-Za-z0-9][A-Za-z0-9.:-]*$/.test(maybeSiass)) siass = maybeSiass;
+  }
+  if(!siass){
+    const m = raw.match(/\b[A-F0-9]{2,}(?:\.[A-F0-9]{2,}){3,}\b/i);
+    if(m) siass=m[0];
+  }
+
+  // Nome (linha isolada em maiúsculas geralmente, antes do bloco 14-17)
+  let nome="";
+  for(let i=0;i<lines.length;i++){
+    const s=lines[i].trim();
+    if(/^[A-ZÁ-Ú][A-ZÁ-Ú ]{3,}$/.test(s) && !/DADOS|ÓRGÃO|PROCEDIMENTO/i.test(s)){
+      // pega a primeira grande sequência de nome encontrada antes do bloco 14-17
+      const nextLab = findLine(/14\s*-\s*Sexo.*16\s*-\s*CPF.*17\s*-\s*RG/i,i);
+      if(nextLab!==-1){ nome=s; break; }
+    }
+  }
+
+  // Sexo/Nasc/CPF/RG
+  let sexo="", nasc="", cpf="", rg="";
+  const idxSNCR = findLine(/14\s*-\s*Sexo.*15\s*-\s*Data.*16\s*-\s*CPF.*17\s*-\s*RG/i);
+  if(idxSNCR>=0){
+    const v = valAfter(idxSNCR);
+    // “FEMININO 20/01/1962 025.930.617-74” [RG pode faltar]
+    const m = v.match(/\b(FEMININO|MASCULINO)\b\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{3}\.\d{3}\.\d{3}-\d{2})(?:\s+([A-Za-z0-9.\-]+))?/i);
+    if(m){ sexo=m[1]||""; nasc=m[2]||""; cpf=m[3]||""; rg=m[4]||""; }
+  }
+
+  // Procedimentos
+  const idxProcHeader = findLine(/^\s*Item\s+Código\s+Serviço\s+CBO\s+Data\s+Atendimento\s+Descrição\s+Qtd/i);
+  const procedimentos=[];
+  if(idxProcHeader>=0){
+    for(let i=idxProcHeader+1;i<lines.length;i++){
+      const L=lines[i].trim();
+      if(!L) continue;
+      if(!/^\d+\s+/.test(L)) continue; // só linhas que começam com item
+      const date = (L.match(/(\d{2}\/\d{2}\/\d{4})/)||[])[1] || "";
+      const tokens = L.split(/\s+/);
+      const item = tokens[0]||"";
+      const cod = tokens[1]||"";
+      // CBO: trecho curto entre código e data
+      let cbo=""; if(date){
+        const between = L.slice(L.indexOf(cod)+cod.length, L.indexOf(date)).trim();
+        if(between && between.length<=15) cbo=between.replace(/\s+/g," ");
+      }
+      // Qtd no final (antes de btnDel, se houver)
+      const qtdM = L.match(/(\d+(?:[.,]\d+)?)(?:\s*btnDel.*)?\s*$/);
+      const qtd = qtdM ? qtdM[1].replace(".",",") : "";
+      // Descrição = entre data e qtd
+      let desc = L;
+      if(date) desc = desc.slice(desc.indexOf(date)+date.length).trim();
+      if(qtdM) desc = desc.replace(qtdM[1],"").replace(/btnDel.*$/,"").trim();
+      procedimentos.push({item,cod,cbo,data:date,desc,qtd});
+    }
+  }
+
+  return {guia,situacao,remessa,lote,documento:documento,ans,guiaPrest,emissao,siass,nome,sexo,nasc,cpf,rg,procedimentos};
+}
+
+/* Mapeia 1 linha por procedimento, na ORDEM fixa exigida */
+function expandToRows(rec){
+  if(!rec.procedimentos.length){
+    return [{
+      "Nº Guia Operadora":rec.guia,"Situação da Guia":rec.situacao,"Remessa":rec.remessa,"Lote":rec.lote,"Documento":rec.documento,
+      "Registro ANS":rec.ans,"Nº Guia do Prestador":rec.guiaPrest,"Data de Emissão da Guia":rec.emissao,"Guia SIASS":rec.siass,
+      "Nome":rec.nome,"Sexo":rec.sexo,"Data de Nascimento":rec.nasc,"CPF":rec.cpf,"RG":rec.rg,
+      "Item":"","Código Serviço":"","CBO":"","Data Atendimento":"","Descrição":"","Qtd":""
+    }];
+  }
+  return rec.procedimentos.map(p=>({
+    "Nº Guia Operadora":rec.guia,"Situação da Guia":rec.situacao,"Remessa":rec.remessa,"Lote":rec.lote,"Documento":rec.documento,
+    "Registro ANS":rec.ans,"Nº Guia do Prestador":rec.guiaPrest,"Data de Emissão da Guia":rec.emissao,"Guia SIASS":rec.siass,
+    "Nome":rec.nome,"Sexo":rec.sexo,"Data de Nascimento":rec.nasc,"CPF":rec.cpf,"RG":rec.rg,
+    "Item":p.item,"Código Serviço":p.cod,"CBO":p.cbo,"Data Atendimento":p.data,"Descrição":p.desc,"Qtd":p.qtd
+  }));
+}
+
+/* ====== Render tabela editável ====== */
+let dataRows=[];
+function render(){
+  const thead=$("#tbl thead"), tbody=$("#tbl tbody");
+  thead.innerHTML = "<tr>"+COLS.map(c=>`<th>${esc(c)}</th>`).join("")+"</tr>";
+  tbody.innerHTML = dataRows.map((r,ri)=>(
+    "<tr>"+COLS.map((c,ci)=>`<td contenteditable="true" data-ri="${ri}" data-ci="${ci}">${esc(r[c]??"")}</td>`).join("")+"</tr>"
+  )).join("");
+  saveLS({dataRows});
+}
+function toCSV(sep=","){
+  const escCSV=s=>{
+    s=(s??"").toString();
+    if(s.includes('"')||s.includes(sep)||s.includes("\n")) s='"'+s.replace(/"/g,'""')+'"';
+    return s;
+  };
+  const head=COLS.map(escCSV).join(sep);
+  const body=dataRows.map(r=>COLS.map(c=>escCSV(r[c]??"")).join(sep)).join("\n");
+  return head+"\n"+body;
+}
+
+/* ====== Eventos ====== */
+$("#analisar").addEventListener("click", ()=>{
+  const txt=$("#entrada").value.trim();
+  if(!txt){ alert("Cole o texto primeiro."); return; }
+  const rec = parseTexto(txt);
+  dataRows = expandToRows(rec);
+  render();
+});
+document.addEventListener("keydown",(e)=>{
+  if(e.key==="Enter" && (e.ctrlKey||e.metaKey)){ e.preventDefault(); $("#analisar").click(); }
+});
+$("#exemplo").addEventListener("click", ()=>{
+  const ex = `Nº Guia Operadora:*\tSituação da Guia:\tRemessa:\tLote:\tDocumento:
+2375574756 \tGuia anexada à remessa  Alterar\t3743675 \t47578254 \t28 
+1 - Registro ANS:\t2 - Número da Guia do Prestador:*\t3 - Data de Emissão da Guia:\t4 - Guia SIASS:*
+323080 \t2375574756 \t18/08/2025 \t
+BC38.509A.05C9.D68C.25EF.A858
+
+ELIANA TAVARES BEZERRA  
+14 - Sexo:*\t15 - Data de Nascimento:*\t16 - CPF:*\t17 - RG:
+FEMININO\t20/01/1962 \t025.930.617-74
+
+Item\tCódigo Serviço\tCBO\tData Atendimento\tDescrição\tQtd
+1\t40302377\t\t05/08/2025\tPROTEÍNAS TOTAIS - PESQUISA E/OU DOSAGEM\t1,0000\tbtnDel_gProcSIASS`;
+  $("#entrada").value=ex;
+});
+$("#limpar").addEventListener("click", ()=>{
+  $("#entrada").value=""; dataRows=[]; render();
+});
+$("#tbl").addEventListener("input",(e)=>{
+  const td=e.target.closest("td"); if(!td) return;
+  const ri=+td.dataset.ri, ci=+td.dataset.ci;
+  const col = COLS[ci];
+  dataRows[ri][col]=td.innerText;
+  saveLS({dataRows});
+});
+$("#rowAdd").addEventListener("click", ()=>{
+  const obj={}; COLS.forEach(c=>obj[c]=""); dataRows.push(obj); render();
+});
+$("#rowDel").addEventListener("click", ()=>{
+  if(!dataRows.length){ alert("Sem dados."); return; }
+  const idx = prompt("Número(s) da(s) linha(s) para remover (1..N), separadas por vírgula:");
+  if(!idx) return;
+  const list = idx.split(",").map(s=>parseInt(s.trim(),10)).filter(n=>Number.isFinite(n)&&n>=1&&n<=dataRows.length);
+  if(!list.length) return;
+  list.sort((a,b)=>b-a).forEach(n=>dataRows.splice(n-1,1));
+  render();
+});
+$("#copiar").addEventListener("click", ()=>{
+  if(!dataRows.length){ alert("Sem dados."); return; }
+  const tsv = toCSV("\t");
+  navigator.clipboard.writeText(tsv).then(()=>alert("Copiado (TSV). Cole no Excel/Planilhas."),()=>alert("Falha ao copiar."));
+});
+$("#csv").addEventListener("click", ()=>{
+  if(!dataRows.length){ alert("Sem dados."); return; }
+  const csv = toCSV(";"); // ; ajuda no Excel PT-BR
+  download("tabela_principal.csv", csv, "text/csv;charset=utf-8");
+});
+$("#txt").addEventListener("click", ()=>{
+  if(!dataRows.length){ alert("Sem dados."); return; }
+  const txt = toCSV("|");
+  download("tabela_principal.txt", txt, "text/plain;charset=utf-8");
+});
+
+/* Restaura sessão anterior */
+const snap = loadLS();
+if(snap && snap.dataRows){ dataRows=snap.dataRows; render(); } else { render(); }
+</script>
+</body>
+</html>
